@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="pt-br"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Quadro</title>
+<style>
+  html,body{margin:0;height:100%;background:#fff;overflow:hidden;font-family:sans-serif;touch-action:none}
+  #bar{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;
+       background:#1e1e1e;padding:6px 10px;border-radius:12px;z-index:2;flex-wrap:wrap;justify-content:center;max-width:96vw}
+  #bar button{background:#333;color:#fff;border:2px solid transparent;border-radius:8px;padding:6px 9px;font-size:15px;cursor:pointer}
+  #bar button.on{border-color:#4aa3ff}
+  .dot{width:24px;height:24px;border-radius:50%;border:2px solid #555;cursor:pointer;display:inline-block;margin:0 2px;vertical-align:middle}
+  .dot.on{border-color:#4aa3ff;transform:scale(1.15)}
+  *{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+  #fab{display:none;position:fixed;bottom:16px;left:16px;width:56px;height:56px;border-radius:50%;border:none;
+       background:#1e1e1e;color:#fff;font-size:24px;z-index:3;box-shadow:0 2px 10px #0006}
+  #fab i{position:absolute;right:2px;bottom:2px;width:16px;height:16px;border-radius:50%;border:2px solid #1e1e1e}
+  @media (max-width: 820px), (pointer: coarse) {
+    #fab{display:block}
+    #bar{top:auto;bottom:82px;left:16px;transform:none;max-width:calc(100vw - 32px);justify-content:flex-start;display:none}
+    body.open #bar{display:flex}
+  }
+  #txt{position:fixed;z-index:4;display:none;background:#fff8;border:2px dashed #1e88e5;outline:none;resize:none;
+       font-family:sans-serif;line-height:1.2;padding:0;margin:0;min-width:120px;touch-action:auto;user-select:text;-webkit-user-select:text}
+  #pager{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:#1e1e1e;color:#fff;padding:4px 6px;border-radius:10px;z-index:2;font-size:14px}
+  #pager button{background:#333;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:14px;cursor:pointer}
+  #pager span{min-width:52px;text-align:center}
+  #zoom{position:fixed;bottom:8px;right:10px;background:#1e1e1ecc;color:#fff;padding:4px 8px;border-radius:8px;font-size:13px;z-index:2}
+</style></head>
+<body>
+<div id="bar">
+  <button data-tool="pen" class="on">✏️</button>
+  <button data-tool="hl">🖍️</button>
+  <button data-tool="eraser">🧽</button>
+  <button data-tool="text" title="Texto">🔤</button>
+  <button data-tool="move" title="Mover/redimensionar imagem">✋</button>
+  <button data-tool="pan" title="Arrastar o quadro">🖐️</button>
+  <span id="colors"></span>
+  <button id="size">●</button>
+  <button id="img">🖼️</button>
+  <button id="undo">↩️</button>
+  <button id="clear">🗑️</button>
+  <button id="home" title="Voltar ao início">⌂</button>
+  <button id="sync" class="on" title="Sincronizar a visão entre os aparelhos">🔗</button>
+  <button id="save" title="Salvar como PNG">💾</button>
+  <button id="full">⛶</button>
+  <input type="file" id="file" accept="image/*" hidden>
+</div>
+<button id="fab"><span id="fabIcon">✏️</span><i id="fabColor"></i></button>
+<textarea id="txt" rows="1" placeholder="Digite..."></textarea>
+<div id="pager"><button id="prev">◀</button><span id="pnum">1 / 1</span><button id="next">▶</button><button id="addp" title="Nova página">＋</button><button id="delp" title="Apagar esta página">✕</button></div>
+<div id="zoom">100%</div>
+<canvas id="c"></canvas>
+<script>
+const W = 1600, H = 900; // área "inicial" do quadro (o resto é infinito)
+const cv = document.getElementById('c'); let ctx = cv.getContext('2d');
+let page = 0; const pageViews = {};
+const pg = o => o.p || 0;
+function pageOps() { return ops.filter(o => pg(o) === page); }
+function pageCount() { return 1 + ops.filter(o => o.t === "newpage").length; }
+let ops = [], tool = 'pen', color = '#111111', sizes = [3, 6, 12], sizeI = 1;
+const me = Math.random().toString(36).slice(2);
+const mySids = [], imgCache = {};
+let dpr = 1, sw = 0, sh = 0;
+let view = { x: 0, y: 0, z: 1 }; // canto superior esquerdo (mundo) + zoom
+let sync = true;
+
+// ---- visão / zoom ----
+function resize() {
+  dpr = devicePixelRatio || 1; sw = innerWidth; sh = innerHeight;
+  cv.width = sw * dpr; cv.height = sh * dpr; redraw();
+}
+function fitRect(x, y, w, h) {
+  const z = Math.min(sw / w, sh / h);
+  view = { z, x: x + w / 2 - sw / 2 / z, y: y + h / 2 - sh / 2 / z };
+}
+function zoomAt(sx, sy, factor) {
+  const z = Math.min(20, Math.max(0.05, view.z * factor));
+  const wx = view.x + sx / view.z, wy = view.y + sy / view.z;
+  view = { z, x: wx - sx / z, y: wy - sy / z };
+}
+let viewTimer = null;
+function viewChanged(broadcast = true) {
+  redraw();
+  document.getElementById('zoom').textContent = Math.round(view.z / homeZ() * 100) + '%';
+  if (broadcast && sync && !viewTimer) viewTimer = setTimeout(() => {
+    viewTimer = null;
+    send({ t: 'view', from: me, x: view.x, y: view.y, w: sw / view.z, h: sh / view.z });
+  }, 60);
+}
+function homeZ() { return Math.min(sw / W, sh / H); }
+function toWorld(sx, sy) { return [view.x + sx / view.z, view.y + sy / view.z]; }
+
+// ---- cores / ferramentas ----
+const COLORS = ['#111111', '#e53935', '#1e88e5', '#43a047', '#fdd835', '#fb8c00', '#8e24aa', '#ffffff'];
+const colorsEl = document.getElementById('colors');
+COLORS.forEach((c, i) => {
+  const d = document.createElement('span'); d.className = 'dot' + (i ? '' : ' on'); d.style.background = c;
+  d.onclick = () => { color = c; document.querySelectorAll('.dot').forEach(x => x.classList.remove('on')); d.classList.add('on'); };
+  colorsEl.appendChild(d);
+});
+document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
+  tool = b.dataset.tool;
+  document.querySelectorAll('[data-tool]').forEach(x => x.classList.remove('on')); b.classList.add('on');
+  if (tool === 'hl' && color === '#111111') color = '#fdd835';
+  redraw();
+});
+const sizeBtn = document.getElementById('size');
+sizeBtn.onclick = () => { sizeI = (sizeI + 1) % 3; sizeBtn.style.fontSize = [10, 15, 22][sizeI] + 'px'; };
+
+// ---- desenho ----
+function setT() { ctx.setTransform(dpr * view.z, 0, 0, dpr * view.z, -view.x * view.z * dpr, -view.y * view.z * dpr); }
+function drawOp(o) {
+  if (o.t === 'seg') {
+    ctx.save(); setT();
+    ctx.lineCap = ctx.lineJoin = 'round';
+    if (o.tool === 'eraser') { ctx.strokeStyle = '#fff'; ctx.lineWidth = o.size * 6; }
+    else if (o.tool === 'hl') { ctx.strokeStyle = o.color; ctx.globalAlpha = .35; ctx.globalCompositeOperation = 'multiply'; ctx.lineWidth = o.size * 5; ctx.lineCap = 'butt'; }
+    else { ctx.strokeStyle = o.color; ctx.lineWidth = o.size; }
+    ctx.beginPath(); ctx.moveTo(o.pts[0], o.pts[1]);
+    for (let i = 2; i < o.pts.length; i += 2) ctx.lineTo(o.pts[i], o.pts[i + 1]);
+    if (o.pts.length === 2) ctx.lineTo(o.pts[0] + .01, o.pts[1]);
+    ctx.stroke(); ctx.restore();
+  } else if (o.t === 'text') {
+    ctx.save(); setT();
+    ctx.fillStyle = o.color; ctx.font = `${o.size}px sans-serif`; ctx.textBaseline = 'top';
+    o.text.split('\n').forEach((l, i) => ctx.fillText(l, o.x, o.y + i * o.size * 1.2));
+    ctx.restore();
+  } else if (o.t === 'img') {
+    let im = imgCache[o.sid];
+    if (!im) { im = imgCache[o.sid] = new Image(); im.onload = redraw; im.src = o.src; }
+    if (im.complete && im.naturalWidth) { ctx.save(); setT(); ctx.drawImage(im, o.x, o.y, o.w, o.h); ctx.restore(); }
+  }
+}
+let sel = null;
+const HANDLE = 36; // px na tela
+function redraw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  // pontinhos de fundo pra dar noção de movimento
+  ctx.save(); setT();
+  let step = 50; while (step * view.z < 20) step *= 4;
+  ctx.fillStyle = '#d8d8d8';
+  const r = 1.5 / view.z;
+  for (let x = Math.floor(view.x / step) * step; x < view.x + sw / view.z; x += step)
+    for (let y = Math.floor(view.y / step) * step; y < view.y + sh / view.z; y += step) ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+  pageOps().forEach(drawOp);
+  if (sel && tool === 'move' && ops.includes(sel)) {
+    const hs = HANDLE / view.z;
+    ctx.save(); setT(); ctx.strokeStyle = '#1e88e5'; ctx.lineWidth = 3 / view.z; ctx.setLineDash([10 / view.z, 6 / view.z]);
+    const b = bbox(sel);
+    ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
+    ctx.fillStyle = '#1e88e5'; ctx.fillRect(b.x + b.w - hs / 2, b.y + b.h - hs / 2, hs, hs);
+    ctx.restore();
+  }
+}
+// caixa ocupada por uma imagem ou texto (coordenadas do quadro)
+function bbox(o) {
+  if (o.t === 'img') return { x: o.x, y: o.y, w: o.w, h: o.h };
+  ctx.save(); ctx.font = `${o.size}px sans-serif`;
+  const lines = o.text.split('\n'), w = Math.max(...lines.map(l => ctx.measureText(l).width));
+  ctx.restore();
+  return { x: o.x, y: o.y, w, h: lines.length * o.size * 1.2 };
+}
+function applyMove(o) {
+  const it = ops.find(x => (x.t === 'img' || x.t === 'text') && x.sid === o.sid);
+  if (it) for (const k of ['x', 'y', 'w', 'h', 'size']) if (o[k] !== undefined) it[k] = o[k];
+}
+
+// ---- rede ----
+let queue = [];
+function send(op) { queue.push(op); }
+setInterval(() => {
+  if (!queue.length) return;
+  const b = JSON.stringify(queue); queue = [];
+  fetch('/op', { method: 'POST', body: b });
+}, 30);
+const es = new EventSource('/stream');
+es.onmessage = e => {
+  const o = JSON.parse(e.data);
+  if (o.t === 'init') { ops = o.ops; redraw(); updatePager(); return; }
+  if (o.from === me && (o.t === 'seg' || o.t === 'move' || o.t === 'view' || o.t === 'page' || o.t === 'newpage')) return;
+  if (o.t === 'page') { if (sync) setPage(o.p, false); return; }
+  if (o.t === 'newpage') { ops.push(o); updatePager(); return; }
+  if (o.t === 'delpage') { delPage(o.p); return; }
+  if (o.t === 'view') { if (sync && !pointers.size) { fitRect(o.x, o.y, o.w, o.h); viewChanged(false); } }
+  else if (o.t === 'clear') { ops = ops.filter(x => x.t === 'newpage' || pg(x) !== (o.p || 0)); redraw(); }
+  else if (o.t === 'move') { applyMove(o); redraw(); }
+  else if (o.t === 'undo') { ops = ops.filter(x => x.sid !== o.sid); redraw(); }
+  else { ops.push(o); if (pg(o) === page) { if (o.t === 'img') redraw(); else drawOp(o); } }
+};
+
+// ---- entrada ----
+const pointers = new Map(); // dedos na tela
+let cur = null, buf = [], drag = null, pinch = null, panning = null, pendingText = null;
+function sendMove(im) {
+  queue = queue.filter(q => !(q.t === 'move' && q.sid === im.sid));
+  const m = { t: 'move', from: me, sid: im.sid, x: +im.x.toFixed(1), y: +im.y.toFixed(1) };
+  if (im.t === 'img') { m.w = +im.w.toFixed(1); m.h = +im.h.toFixed(1); } else m.size = +im.size.toFixed(3);
+  send(m);
+}
+function cancelStroke() {
+  if (!cur) return;
+  ops = ops.filter(o => o.sid !== cur.sid); send({ t: 'undo', sid: cur.sid });
+  mySids.pop(); cur = null; redraw();
+}
+function pinchInfo() {
+  const [a, b] = [...pointers.values()];
+  return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+cv.addEventListener('contextmenu', e => e.preventDefault());
+// impede o navegador do celular de usar o toque pra rolar/zoom da página
+['touchstart', 'touchmove'].forEach(n => cv.addEventListener(n, e => e.preventDefault(), { passive: false }));
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) { cancelStroke(); drag = null; panning = null; pinch = pinchInfo(); return; }
+  if (pointers.size > 2) return;
+  // arrastar o quadro: ferramenta 🖐️, botão do meio/direito do mouse
+  if (tool === 'pan' || e.button === 1 || e.button === 2) { panning = { x: e.clientX, y: e.clientY }; return; }
+  const [x, y] = toWorld(e.clientX, e.clientY);
+  if (tool === 'text') {
+    if (txt.style.display === 'block') { commitText(); return; } // tocar fora finaliza o texto aberto
+    pendingText = { sx: e.clientX, sy: e.clientY, x, y }; return; // abre ao soltar o dedo
+  }
+  if (tool === 'move') {
+    const hs = HANDLE / view.z;
+    const sb = sel && bbox(sel);
+    if (sel && Math.abs(x - (sb.x + sb.w)) < hs && Math.abs(y - (sb.y + sb.h)) < hs)
+      drag = { mode: 'resize', w0: sb.w, h0: sb.h, size0: sel.size };
+    else {
+      sel = pageOps().reverse().find(o => {
+        if (o.t !== 'img' && o.t !== 'text') return false;
+        const b = bbox(o), m = o.t === 'text' ? 10 / view.z : 0; // texto: área de toque um pouco maior
+        return x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
+      }) || null;
+      if (sel) drag = { mode: 'move', dx: x - sel.x, dy: y - sel.y };
+      else panning = { x: e.clientX, y: e.clientY }; // tocou no vazio: arrasta o quadro
+    }
+    redraw(); return;
+  }
+  const sid = me + Date.now(); mySids.push(sid);
+  cur = { sid, p: page, tool, color, size: +(sizes[sizeI] / view.z).toFixed(3) }; // espessura igual na tela em qualquer zoom
+  buf = [x, y]; flushLocal(true);
+});
+cv.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size === 2) {
+    const p = pinchInfo();
+    view.x -= (p.cx - pinch.cx) / view.z; view.y -= (p.cy - pinch.cy) / view.z;
+    if (pinch.d > 10) zoomAt(p.cx, p.cy, p.d / pinch.d);
+    pinch = p; viewChanged(); return;
+  }
+  if (panning) {
+    view.x -= (e.clientX - panning.x) / view.z; view.y -= (e.clientY - panning.y) / view.z;
+    panning = { x: e.clientX, y: e.clientY }; viewChanged(); return;
+  }
+  if (drag && sel) {
+    const [x, y] = toWorld(e.clientX, e.clientY);
+    if (drag.mode === 'move') { sel.x = x - drag.dx; sel.y = y - drag.dy; }
+    else {
+      const k = Math.max(20 / drag.w0, (x - sel.x) / drag.w0); // escala mantendo a proporção
+      if (sel.t === 'img') { sel.w = drag.w0 * k; sel.h = drag.h0 * k; } else sel.size = drag.size0 * k;
+    }
+    redraw(); sendMove(sel); return;
+  }
+  if (!cur) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) buf.push(...toWorld(ev.clientX, ev.clientY));
+});
+['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, e => {
+  pointers.delete(e.pointerId);
+  if (pendingText && e.type === 'pointerup' && pointers.size === 0) {
+    const p = pendingText; pendingText = null;
+    if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 15) {
+      e.preventDefault(); openText(p.sx, p.sy, p.x, p.y);
+    }
+  }
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 0) { drag = null; panning = null; if (cur) { flushLocal(); cur = null; } }
+}));
+// roda do mouse = zoom (no PC)
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey || !e.shiftKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+  else { view.x += e.deltaY / view.z; }
+  viewChanged();
+}, { passive: false });
+function flushLocal(force) {
+  if (!cur || (buf.length < 4 && !force)) return;
+  const o = { t: 'seg', from: me, ...cur, pts: buf.map(v => Math.round(v * 10) / 10) };
+  ops.push(o); drawOp(o); send(o);
+  buf = buf.slice(-2);
+}
+setInterval(flushLocal, 30);
+
+// ---- botões ----
+document.getElementById('undo').onclick = () => { const sid = mySids.pop(); if (sid) send({ t: 'undo', sid }); };
+document.getElementById('clear').onclick = () => { if (confirm('Limpar esta página?')) send({ t: 'clear', p: page }); };
+document.getElementById('home').onclick = () => { fitRect(0, 0, W, H); viewChanged(); };
+const syncBtn = document.getElementById('sync');
+syncBtn.onclick = () => { sync = !sync; syncBtn.classList.toggle('on', sync); if (sync) viewChanged(); };
+document.getElementById('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+const file = document.getElementById('file');
+document.getElementById('img').onclick = () => file.click();
+file.onchange = () => {
+  const f = file.files[0]; if (!f) return;
+  const im = new Image();
+  im.onload = () => {
+    const s = Math.min(1, 1000 / Math.max(im.width, im.height));
+    const t = document.createElement('canvas'); t.width = im.width * s; t.height = im.height * s;
+    t.getContext('2d').drawImage(im, 0, 0, t.width, t.height);
+    // coloca no centro do que você está vendo agora
+    const vw = sw / view.z, vh = sh / view.z;
+    const k = Math.min(vw * .5 / t.width, vh * .6 / t.height);
+    const w = t.width * k, h = t.height * k, sid = me + Date.now(); mySids.push(sid);
+    send({ t: 'img', sid, p: page, src: t.toDataURL('image/jpeg', .85), x: view.x + (vw - w) / 2, y: view.y + (vh - h) / 2, w, h });
+  };
+  im.src = URL.createObjectURL(f); file.value = '';
+};
+
+// ---- texto ----
+const txt = document.getElementById('txt');
+const TXT_SIZES = [20, 30, 48]; // px na tela
+let txtAt = null;
+function openText(sx, sy, wx, wy) {
+  const px = TXT_SIZES[sizeI];
+  txtAt = { p: page, x: wx, y: wy, size: +(px / view.z).toFixed(3), color };
+  Object.assign(txt.style, { display: 'block', left: sx + 'px', top: sy + 'px', fontSize: px + 'px', color, width: '200px', height: px * 1.3 + 'px' });
+  txt.value = ''; txt.focus(); setTimeout(() => txt.focus(), 50);
+}
+function commitText() {
+  if (!txtAt) return;
+  const text = txt.value.replace(/\s+$/, '');
+  txt.style.display = 'none'; txt.blur();
+  if (text) {
+    const sid = me + Date.now(); mySids.push(sid);
+    const o = { t: 'text', sid, from: me, text, ...txtAt };
+    send(o);
+  }
+  txtAt = null;
+}
+txt.addEventListener('input', () => { // cresce conforme digita
+  txt.style.width = 'auto'; txt.style.width = Math.max(200, txt.scrollWidth + 20) + 'px';
+  txt.style.height = 'auto'; txt.style.height = txt.scrollHeight + 'px';
+});
+txt.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitText(); } // Shift+Enter = nova linha
+  if (e.key === 'Escape') { txt.value = ''; commitText(); }
+});
+// perdeu o foco (ex.: fechou o teclado): só finaliza se já tiver algo escrito
+txt.addEventListener('blur', () => setTimeout(() => { if (txt.value.trim()) commitText(); }, 150));
+
+// ---- páginas ----
+function updatePager() { document.getElementById("pnum").textContent = (page + 1) + " / " + pageCount(); }
+function setPage(n, broadcast = true) {
+  n = Math.max(0, Math.min(pageCount() - 1, n));
+  if (txtAt) commitText();
+  pageViews[page] = view; page = n; sel = null;
+  if (pageViews[n]) view = pageViews[n]; else fitRect(0, 0, W, H);
+  updatePager(); viewChanged(false);
+  if (broadcast && sync) send({ t: "page", from: me, p: n });
+}
+document.getElementById("prev").onclick = () => setPage(page - 1);
+document.getElementById("next").onclick = () => setPage(page + 1);
+document.getElementById("addp").onclick = () => {
+  const n = pageCount(); ops.push({ t: "newpage" }); send({ t: "newpage", from: me }); setPage(n);
+};
+
+// apaga a página n: some o conteúdo dela e as seguintes sobem uma posição
+function delPage(n) {
+  ops = removePage(ops, n);
+  for (const k in pageViews) delete pageViews[k];
+  if (page > n) page--;
+  page = Math.min(page, pageCount() - 1); sel = null;
+  updatePager(); redraw();
+}
+function removePage(list, n) {
+  const i = list.findIndex(o => o.t === "newpage");
+  if (i >= 0) list = list.filter((o, j) => j !== i);
+  return list.filter(o => o.t === "newpage" || pg(o) !== n).map(o => pg(o) > n ? { ...o, p: pg(o) - 1 } : o);
+}
+document.getElementById("delp").onclick = () => {
+  if (pageCount() < 2) return alert("Esta é a única página. Use 🗑️ para limpar.");
+  if (confirm("Apagar a página " + (page + 1) + "? Não dá para desfazer.")) send({ t: "delpage", p: page });
+};
+
+// ---- salvar PNG (tudo que foi desenhado, recortado no conteúdo) ----
+document.getElementById('save').onclick = () => {
+  const items = pageOps().filter(o => o.t === 'seg' || o.t === 'img' || o.t === 'text');
+  if (!items.length) return alert('O quadro está vazio.');
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const o of items) {
+    if (o.t === 'text') {
+      ctx.font = `${o.size}px sans-serif`;
+      const lines = o.text.split('\n'), w = Math.max(...lines.map(l => ctx.measureText(l).width));
+      x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + w); y1 = Math.max(y1, o.y + lines.length * o.size * 1.2);
+    }
+    else if (o.t === 'img') { x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + o.w); y1 = Math.max(y1, o.y + o.h); }
+    else if (o.tool !== 'eraser') {
+      const m = o.size * 3;
+      for (let i = 0; i < o.pts.length; i += 2) {
+        x0 = Math.min(x0, o.pts[i] - m); y0 = Math.min(y0, o.pts[i + 1] - m);
+        x1 = Math.max(x1, o.pts[i] + m); y1 = Math.max(y1, o.pts[i + 1] + m);
+      }
+    }
+  }
+  const pad = 30 / view.z; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  // resolução: a mesma da tela atual (x2), limitada a 6000px
+  const z = Math.min(view.z * 2, 6000 / Math.max(x1 - x0, y1 - y0));
+  const out = document.createElement('canvas');
+  out.width = Math.ceil((x1 - x0) * z); out.height = Math.ceil((y1 - y0) * z);
+  const saved = { ctx, view, dpr };
+  ctx = out.getContext('2d'); view = { x: x0, y: y0, z }; dpr = 1;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
+  pageOps().forEach(drawOp);
+  ({ ctx, view, dpr } = saved);
+  out.toBlob(b => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = 'quadro-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.png';
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/png');
+};
+
+// ---- botão flutuante (celular) ----
+const fab = document.getElementById('fab');
+function updateFab() {
+  document.getElementById('fabIcon').textContent = document.querySelector('[data-tool].on').textContent;
+  document.getElementById('fabColor').style.background = color;
+}
+fab.onclick = () => document.body.classList.toggle('open');
+document.getElementById('bar').addEventListener('click', () => setTimeout(updateFab));
+cv.addEventListener('pointerdown', () => document.body.classList.remove('open')); // tocou no quadro: esconde
+updateFab();
+
+addEventListener('resize', resize);
+sw = innerWidth; sh = innerHeight; fitRect(0, 0, W, H); resize();
+document.getElementById('zoom').textContent = '100%';
+</script>
+</body></html>
