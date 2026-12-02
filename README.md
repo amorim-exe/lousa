@@ -1,43 +1,48 @@
-# 🖍️ Lousa
+# Lousa
 
 **Desenhe no celular, veja no PC — ao vivo, pela rede de casa.**
 
-Uma lousa digital simples para dar aula, explicar ideias ou gravar vídeos: você escreve no celular (ou tablet) e tudo aparece na hora na tela do computador, pronto para compartilhar numa chamada ou gravar.
+Uma lousa digital simples para dar aula, explicar ideias ou gravar vídeos. Você escreve no celular ou tablet e tudo aparece na hora na tela do computador, pronto para compartilhar numa chamada ou gravar.
 
-Sem instalar app, sem conta, sem internet: só o Node.js no PC e o navegador no celular.
+Sem instalar app, sem conta e sem internet: só o Node.js no PC e o navegador no celular.
 
----
-
-## ✨ O que dá pra fazer
-
-| | |
-|---|---|
-| ✏️ **Caneta** | 8 cores e 3 espessuras |
-| 🖍️ **Marca-texto** | traço largo e transparente, para grifar |
-| 🧽 **Borracha** | apaga o que estiver por baixo |
-| 🔤 **Texto** | toque, digite e pronto |
-| 🖼️ **Imagens** | da galeria ou da câmera do celular |
-| ✋ **Mover e redimensionar** | imagens e textos, arrastando o canto azul |
-| 🔍 **Quadro infinito** | zoom com pinça (celular) ou roda do mouse (PC) |
-| 🔗 **Visão sincronizada** | o PC acompanha o zoom e a posição do celular |
-| 📄 **Várias páginas** | criar, navegar e apagar |
-| 💾 **Exportar PNG** | salva a página inteira, recortada no conteúdo |
-| ↩️ **Desfazer** | desfaz o seu último traço |
-| 💽 **Salvamento automático** | o quadro sobrevive a reiniciar o servidor |
-
-No celular, as ferramentas ficam escondidas num botão flutuante para sobrar espaço para desenhar.
+<p align="center">
+  <img src="docs/pc.jpg" alt="Lousa aberta no PC" width="68%">
+  &nbsp;
+  <img src="docs/celular.jpg" alt="Lousa no celular com o menu de ferramentas aberto" width="24%">
+</p>
+<p align="center"><sub>No PC (esquerda) e no celular com o menu de ferramentas aberto (direita).</sub></p>
 
 ---
 
-## 🚀 Como usar
+## Recursos
+
+- **Caneta** com 8 cores e 3 espessuras
+- **Marca-texto** largo e transparente, para grifar
+- **Borracha**
+- **Texto**: toque no quadro e digite
+- **Imagens** da galeria ou da câmera do celular
+- **Mover e redimensionar** imagens e textos
+- **Quadro infinito** com zoom (pinça no celular, roda do mouse no PC)
+- **Visão sincronizada**: o PC acompanha o zoom, a posição e a página do celular
+- **Várias páginas**: criar, navegar e apagar
+- **Exportar PNG** da página inteira, recortado no conteúdo
+- **Desfazer** o último traço
+- **Salvamento automático**: o quadro continua lá depois de reiniciar o servidor
+
+No celular, as ferramentas ficam escondidas num botão flutuante, para sobrar espaço para desenhar.
+
+---
+
+## Como usar
 
 ### 1. Pré-requisito
 
-Ter o [Node.js](https://nodejs.org/) instalado no PC (qualquer versão recente). Nenhuma dependência extra.
+Ter o [Node.js](https://nodejs.org/) instalado no PC (qualquer versão recente). Não há dependências para instalar.
 
 ### 2. Iniciar
 
-**Windows:** clique duas vezes em **`Iniciar Quadro.bat`**.
+**Windows:** clique duas vezes em `Iniciar Quadro.bat`.
 
 **Qualquer sistema:**
 
@@ -45,7 +50,7 @@ Ter o [Node.js](https://nodejs.org/) instalado no PC (qualquer versão recente).
 node server.js
 ```
 
-A janela do servidor mostra o endereço para o celular, algo como:
+A janela do servidor mostra o endereço para abrir no celular:
 
 ```
   Quadro rodando! Deixe esta janela aberta.
@@ -56,55 +61,56 @@ A janela do servidor mostra o endereço para o celular, algo como:
 
 ### 3. Conectar
 
-- **PC:** abra `http://localhost:3000` (o `.bat` já abre sozinho) e aperte ⛶ para tela cheia.
+- **PC:** abra `http://localhost:3000` (o `.bat` já abre sozinho) e use o botão de tela cheia.
 - **Celular:** conectado no **mesmo Wi-Fi**, abra o endereço que apareceu na janela.
 
-> 💡 Dica: no navegador do celular, use **"Adicionar à tela inicial"** para ter um ícone de app.
+> Dica: no navegador do celular, use **"Adicionar à tela inicial"** para ter um ícone, como se fosse um app.
 
 ---
 
-## 🎮 Controles
+## Controles
 
 | Ação | Celular | PC |
 |---|---|---|
 | Zoom | pinça com dois dedos | roda do mouse |
-| Arrastar o quadro | dois dedos, ou 🖐️ + um dedo | botão direito/meio segurando, ou 🖐️ |
-| Voltar ao início | ⌂ | ⌂ |
+| Arrastar o quadro | dois dedos, ou ferramenta de mão + um dedo | botão direito ou do meio segurando |
+| Voltar ao início | botão ⌂ | botão ⌂ |
+| Confirmar texto | Enter ou tocar fora | Enter ou clicar fora |
 | Nova linha no texto | — | Shift + Enter |
-| Cancelar texto | toque fora com a caixa vazia | Esc |
+| Cancelar texto | tocar fora com a caixa vazia | Esc |
 
 ---
 
-## 🛠️ Como funciona
+## Como funciona
 
-São só dois arquivos, sem frameworks nem dependências:
+São só dois arquivos, sem frameworks:
 
-- **`server.js`** — servidor HTTP em Node puro. Recebe as ações por `POST /op` e repassa para todos os aparelhos conectados via **Server-Sent Events** (`/stream`). Guarda o histórico em `quadro.json`.
-- **`index.html`** — a lousa inteira: canvas, ferramentas, zoom, páginas e sincronização.
+- **`server.js`**: servidor HTTP em Node puro. Recebe as ações por `POST /op` e repassa para todos os aparelhos conectados via **Server-Sent Events** (`/stream`). Guarda o histórico em `quadro.json`.
+- **`index.html`**: a lousa inteira, com canvas, ferramentas, zoom, páginas e sincronização.
 
 Cada traço, texto ou imagem vira uma operação pequena em JSON. Quem entra depois recebe o histórico completo e vê o quadro como ele está.
 
 ### Opções
 
-- **Porta:** padrão `3000`; para mudar, use a variável `PORT` (ex.: `PORT=8080 node server.js`).
+- **Porta:** o padrão é `3000`. Para mudar, use a variável `PORT` (ex.: `PORT=8080 node server.js`).
 - **Apagar tudo:** feche o servidor e exclua o arquivo `quadro.json`.
 
 ---
 
-## ❓ Problemas comuns
+## Problemas comuns
 
 **O celular não abre a página**
-- Confira se celular e PC estão no **mesmo Wi-Fi**.
+- Confira se o celular e o PC estão no mesmo Wi-Fi.
 - Na primeira execução, o Windows pergunta sobre o firewall do Node: libere em **Redes privadas**. Se negou sem querer, procure "Permitir um aplicativo pelo Firewall do Windows" e marque o Node.js.
 
 **O endereço mudou**
-- O roteador pode dar outro IP ao PC. Veja o endereço novo na janela do servidor ou fixe o IP do PC no roteador.
+- O roteador pode dar outro IP ao PC. Veja o endereço novo na janela do servidor, ou fixe o IP do PC no roteador.
 
-**"EADDRINUSE" ao iniciar**
-- Já tem um servidor rodando na porta 3000. Feche a outra janela ou use outra porta.
+**Erro `EADDRINUSE` ao iniciar**
+- Já existe um servidor rodando na porta 3000. Feche a outra janela ou use outra porta.
 
 ---
 
-## ⚠️ Aviso
+## Aviso
 
-A lousa não tem senha: qualquer pessoa na mesma rede que souber o endereço pode ver e desenhar. Use em redes de confiança (casa, escritório).
+A lousa não tem senha: qualquer pessoa na mesma rede que souber o endereço pode ver e desenhar. Use em redes de confiança, como em casa ou no escritório.
