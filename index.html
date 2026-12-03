@@ -45,6 +45,7 @@
   <span id="colors"></span>
   <button id="size">●</button>
   <button id="img">🖼️</button>
+  <button id="vid" title="Inserir vídeo">🎬</button>
   <button id="undo">↩️</button>
   <button id="clear">🗑️</button>
   <button id="home" title="Voltar ao início">⌂</button>
@@ -53,6 +54,7 @@
   <button id="full">⛶</button>
   <button id="connect" title="Conectar celular" style="display:none">📱</button>
   <input type="file" id="file" accept="image/*" hidden>
+  <input type="file" id="vfile" accept="video/*" hidden>
 </div>
 <button id="fab"><span id="fabIcon">✏️</span><i id="fabColor"></i></button>
 <textarea id="txt" rows="1" placeholder="Digite..."></textarea>
@@ -144,6 +146,18 @@ function drawOp(o) {
     ctx.fillStyle = o.color; ctx.font = `${o.size}px sans-serif`; ctx.textBaseline = 'top';
     o.text.split('\n').forEach((l, i) => ctx.fillText(l, o.x, o.y + i * o.size * 1.2));
     ctx.restore();
+  } else if (o.t === 'video') {
+    const v = getVideo(o);
+    ctx.save(); setT();
+    if (v.readyState >= 2) ctx.drawImage(v, o.x, o.y, o.w, o.h);
+    else { ctx.fillStyle = '#222'; ctx.fillRect(o.x, o.y, o.w, o.h); }
+    if (v.paused) { // botão de play no centro
+      const r = Math.min(o.w, o.h) * 0.12, cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+      ctx.fillStyle = '#000a'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath();
+      ctx.moveTo(cx - r * .35, cy - r * .5); ctx.lineTo(cx + r * .55, cy); ctx.lineTo(cx - r * .35, cy + r * .5); ctx.fill();
+    }
+    ctx.restore();
   } else if (o.t === 'img') {
     let im = imgCache[o.sid];
     if (!im) { im = imgCache[o.sid] = new Image(); im.onload = redraw; im.src = o.src; }
@@ -175,14 +189,14 @@ function redraw() {
 }
 // caixa ocupada por uma imagem ou texto (coordenadas do quadro)
 function bbox(o) {
-  if (o.t === 'img') return { x: o.x, y: o.y, w: o.w, h: o.h };
+  if (o.t === 'img' || o.t === 'video') return { x: o.x, y: o.y, w: o.w, h: o.h };
   ctx.save(); ctx.font = `${o.size}px sans-serif`;
   const lines = o.text.split('\n'), w = Math.max(...lines.map(l => ctx.measureText(l).width));
   ctx.restore();
   return { x: o.x, y: o.y, w, h: lines.length * o.size * 1.2 };
 }
 function applyMove(o) {
-  const it = ops.find(x => (x.t === 'img' || x.t === 'text') && x.sid === o.sid);
+  const it = ops.find(x => (x.t === 'img' || x.t === 'video' || x.t === 'text') && x.sid === o.sid);
   if (it) for (const k of ['x', 'y', 'w', 'h', 'size']) if (o[k] !== undefined) it[k] = o[k];
 }
 
@@ -200,7 +214,7 @@ es.onerror = async () => { try { if ((await fetch('/op', { method: 'POST', body:
 es.onmessage = e => {
   const o = JSON.parse(e.data);
   if (o.t === 'init') { ops = o.ops; redraw(); updatePager(); return; }
-  if (o.from === me && (o.t === 'seg' || o.t === 'move' || o.t === 'view' || o.t === 'page' || o.t === 'newpage')) return;
+  if (o.from === me && (o.t === 'seg' || o.t === 'move' || o.t === 'view' || o.t === 'page' || o.t === 'newpage' || o.t === 'vplay')) return;
   if (o.t === 'page') { if (sync) setPage(o.p, false); return; }
   if (o.t === 'newpage') { ops.push(o); updatePager(); return; }
   if (o.t === 'delpage') { delPage(o.p); return; }
@@ -208,7 +222,8 @@ es.onmessage = e => {
   else if (o.t === 'clear') { ops = ops.filter(x => x.t === 'newpage' || pg(x) !== (o.p || 0)); redraw(); }
   else if (o.t === 'move') { applyMove(o); redraw(); }
   else if (o.t === 'undo') { ops = ops.filter(x => x.sid !== o.sid); redraw(); }
-  else { ops.push(o); if (pg(o) === page) { if (o.t === 'img') redraw(); else drawOp(o); } }
+  else if (o.t === 'vplay') { applyPlay(o); }
+  else { ops.push(o); if (pg(o) === page) { if (o.t === 'img' || o.t === 'video') redraw(); else drawOp(o); } }
 };
 
 // ---- entrada ----
@@ -217,13 +232,13 @@ let cur = null, buf = [], drag = null, pinch = null, panning = null, pendingText
 function sendMove(im) {
   queue = queue.filter(q => !(q.t === 'move' && q.sid === im.sid));
   const m = { t: 'move', from: me, sid: im.sid, x: +im.x.toFixed(1), y: +im.y.toFixed(1) };
-  if (im.t === 'img') { m.w = +im.w.toFixed(1); m.h = +im.h.toFixed(1); } else m.size = +im.size.toFixed(3);
+  if (im.t !== 'text') { m.w = +im.w.toFixed(1); m.h = +im.h.toFixed(1); } else m.size = +im.size.toFixed(3);
   send(m);
 }
 // imagem ou texto sob o ponto (o de cima primeiro); only = 'text' para só textos
 function hitItem(x, y, only) {
   return pageOps().reverse().find(o => {
-    if (o.t !== 'img' && o.t !== 'text') return false;
+    if (o.t !== 'img' && o.t !== 'video' && o.t !== 'text') return false;
     if (only && o.t !== only) return false;
     const b = bbox(o), m = o.t === 'text' ? 10 / view.z : 0; // texto: área de toque um pouco maior
     return x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
@@ -263,7 +278,7 @@ cv.addEventListener('pointerdown', e => {
       drag = { mode: 'resize', w0: sb.w, h0: sb.h, size0: sel.size };
     else {
       sel = hitItem(x, y);
-      if (sel) drag = { mode: 'move', dx: x - sel.x, dy: y - sel.y };
+      if (sel) drag = { mode: 'move', dx: x - sel.x, dy: y - sel.y, vtap: sel.t === 'video' ? { sx: e.clientX, sy: e.clientY } : null };
       else panning = { x: e.clientX, y: e.clientY }; // tocou no vazio: arrasta o quadro
     }
     redraw(); return;
@@ -290,7 +305,7 @@ cv.addEventListener('pointermove', e => {
     if (drag.mode === 'move') { sel.x = x - drag.dx; sel.y = y - drag.dy; }
     else {
       const k = Math.max(20 / drag.w0, (x - sel.x) / drag.w0); // escala mantendo a proporção
-      if (sel.t === 'img') { sel.w = drag.w0 * k; sel.h = drag.h0 * k; } else sel.size = drag.size0 * k;
+      if (sel.t !== 'text') { sel.w = drag.w0 * k; sel.h = drag.h0 * k; } else sel.size = drag.size0 * k;
     }
     redraw(); sendMove(sel); return;
   }
@@ -306,6 +321,8 @@ cv.addEventListener('pointermove', e => {
       e.preventDefault(); openText(p.sx, p.sy, p.x, p.y);
     }
   }
+  if (drag && drag.vtap && sel && e.type === 'pointerup' && pointers.size === 0 &&
+      Math.hypot(e.clientX - drag.vtap.sx, e.clientY - drag.vtap.sy) < 10) togglePlay(sel);
   if (drag && drag.tap && e.type === 'pointerup' && pointers.size === 0) {
     const t = drag.tap;
     if (Math.hypot(e.clientX - t.sx, e.clientY - t.sy) < 15) { e.preventDefault(); editText(t.item); }
@@ -432,9 +449,70 @@ document.getElementById("delp").onclick = () => {
   if (confirm("Apagar a página " + (page + 1) + "? Não dá para desfazer.")) send({ t: "delpage", p: page });
 };
 
+// ---- vídeo ----
+// O arquivo vai para o servidor (pasta media/). Toca e pausa juntos em todos os aparelhos.
+// O som sai só no PC do servidor; nos outros aparelhos o vídeo fica mudo.
+const videoCache = {};
+const IS_HOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+function getVideo(o) {
+  let v = videoCache[o.sid];
+  if (!v) {
+    v = videoCache[o.sid] = document.createElement('video');
+    v.src = o.src; v.preload = 'auto'; v.playsInline = true; v.muted = !IS_HOST;
+    v.setAttribute('playsinline', '');
+    ['loadeddata', 'seeked', 'pause', 'ended'].forEach(ev => v.addEventListener(ev, redraw));
+  }
+  return v;
+}
+function applyPlay(o) {
+  const it = ops.find(x => x.sid === o.sid && x.t === 'video'); if (!it) return;
+  const v = getVideo(it);
+  if (Math.abs(v.currentTime - o.time) > 0.3) v.currentTime = o.time;
+  if (o.play) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); // sem permissão de som: toca mudo
+  else v.pause();
+  redraw();
+}
+function togglePlay(o) {
+  const v = getVideo(o);
+  if (v.ended) v.currentTime = 0;
+  const msg = { t: 'vplay', from: me, sid: o.sid, play: v.paused, time: v.currentTime };
+  send(msg); applyPlay(msg);
+}
+// enquanto algum vídeo da página toca, redesenha ~30 vezes por segundo
+let lastFrame = 0;
+(function loop(t) {
+  requestAnimationFrame(loop);
+  if (t - lastFrame < 33) return;
+  if (pageOps().some(o => o.t === 'video' && videoCache[o.sid] && !videoCache[o.sid].paused)) { lastFrame = t; redraw(); }
+})(0);
+const vfile = document.getElementById('vfile');
+document.getElementById('vid').onclick = () => vfile.click();
+vfile.onchange = () => {
+  const f = vfile.files[0]; vfile.value = ''; if (!f) return;
+  const ext = (f.name.split('.').pop() || 'mp4').toLowerCase();
+  const zoomEl = document.getElementById('zoom');
+  // tamanho do vídeo, para manter a proporção
+  const probe = document.createElement('video'); probe.preload = 'metadata'; probe.muted = true;
+  probe.src = URL.createObjectURL(f);
+  const dims = new Promise(res => { probe.onloadedmetadata = () => res([probe.videoWidth || 16, probe.videoHeight || 9]); probe.onerror = () => res([16, 9]); });
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/upload?ext=' + encodeURIComponent(ext));
+  xhr.upload.onprogress = e => { if (e.lengthComputable) zoomEl.textContent = 'Enviando vídeo ' + Math.round(e.loaded / e.total * 100) + '%'; };
+  xhr.onload = async () => {
+    viewChanged(false); URL.revokeObjectURL(probe.src);
+    if (xhr.status !== 200) return alert(xhr.status === 415 ? 'Formato de vídeo não suportado (use mp4, webm ou mov).' : 'Não foi possível enviar o vídeo.');
+    const { src } = JSON.parse(xhr.responseText), [vw0, vh0] = await dims;
+    const vw = sw / view.z, vh = sh / view.z, k = Math.min(vw * .6 / vw0, vh * .6 / vh0);
+    const w = vw0 * k, h = vh0 * k, sid = me + Date.now(); mySids.push(sid);
+    send({ t: 'video', sid, p: page, src, x: view.x + (vw - w) / 2, y: view.y + (vh - h) / 2, w, h });
+  };
+  xhr.onerror = () => { viewChanged(false); alert('Não foi possível enviar o vídeo.'); };
+  xhr.send(f);
+};
+
 // ---- salvar PNG (tudo que foi desenhado, recortado no conteúdo) ----
 document.getElementById('save').onclick = () => {
-  const items = pageOps().filter(o => o.t === 'seg' || o.t === 'img' || o.t === 'text');
+  const items = pageOps().filter(o => o.t === 'seg' || o.t === 'img' || o.t === 'video' || o.t === 'text');
   if (!items.length) return alert('O quadro está vazio.');
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const o of items) {
@@ -443,7 +521,7 @@ document.getElementById('save').onclick = () => {
       const lines = o.text.split('\n'), w = Math.max(...lines.map(l => ctx.measureText(l).width));
       x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + w); y1 = Math.max(y1, o.y + lines.length * o.size * 1.2);
     }
-    else if (o.t === 'img') { x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + o.w); y1 = Math.max(y1, o.y + o.h); }
+    else if (o.t === 'img' || o.t === 'video') { x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + o.w); y1 = Math.max(y1, o.y + o.h); }
     else if (o.tool !== 'eraser') {
       const m = o.size * 3;
       for (let i = 0; i < o.pts.length; i += 2) {

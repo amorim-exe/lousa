@@ -9,6 +9,9 @@ let dirty = false;       // salva o quadro em disco (sobrevive a reiniciar o ser
 setInterval(() => { if (dirty) { dirty = false; fs.writeFile(SAVE, JSON.stringify(ops), () => {}); } }, 2000);
 const clients = new Set();
 const qr = require('./qr');
+const MEDIA = path.join(__dirname, 'media');
+const MAX_VIDEO = 1024 * 1024 * 1024; // 1 GB
+const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg' };
 
 // endereços desta máquina na rede local (ignora placas virtuais: VirtualBox, WSL, Hyper-V...)
 function lanUrls() {
@@ -91,8 +94,42 @@ http.createServer((req, res) => {
     return res.end(JSON.stringify({ pin: PIN, links: lanUrls().map(url => ({ url, qr: qr.encode(url + '/?pin=' + PIN).map(r => r.map(Number).join('')) })) }));
   }
   if (!authed(req)) {
-    if (req.url === '/stream' || req.url === '/op') { res.writeHead(401); return res.end(); }
+    if (req.url !== '/' && !req.url.startsWith('/?')) { res.writeHead(401); return res.end(); }
     return loginPage(res);
+  }
+  // envio de vídeo: o arquivo vai direto para a pasta media/
+  if (req.url.startsWith('/upload') && req.method === 'POST') {
+    const ext = (new URL(req.url, 'http://x').searchParams.get('ext') || '').toLowerCase();
+    if (!VIDEO_TYPES[ext]) { res.writeHead(415); return res.end('formato não suportado'); }
+    fs.mkdirSync(MEDIA, { recursive: true });
+    const name = crypto.randomBytes(8).toString('hex') + '.' + ext, file = path.join(MEDIA, name);
+    const out = fs.createWriteStream(file);
+    let size = 0;
+    req.on('data', d => { size += d.length; if (size > MAX_VIDEO) { req.destroy(); out.destroy(); fs.rm(file, () => {}); } });
+    req.pipe(out);
+    out.on('finish', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ src: '/media/' + name })); });
+    out.on('error', () => { res.writeHead(500); res.end(); });
+    return;
+  }
+  // vídeos enviados, com suporte a Range (necessário para avançar/voltar e para o iPhone)
+  const mm = req.url.match(/^\/media\/([a-f0-9]{16}\.([a-z0-9]+))$/);
+  if (mm) {
+    const file = path.join(MEDIA, mm[1]);
+    fs.stat(file, (err, st) => {
+      if (err) { res.writeHead(404); return res.end(); }
+      const type = VIDEO_TYPES[mm[2]] || 'application/octet-stream';
+      const r = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+      if (!r) {
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes' });
+        return fs.createReadStream(file).pipe(res);
+      }
+      let start = r[1] ? +r[1] : st.size - +r[2], end = r[1] && r[2] ? +r[2] : st.size - 1;
+      if (start >= st.size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+      end = Math.min(end, st.size - 1);
+      res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${st.size}` });
+      fs.createReadStream(file, { start, end }).pipe(res);
+    });
+    return;
   }
   if (req.url === '/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -108,7 +145,7 @@ http.createServer((req, res) => {
       try {
         const list = JSON.parse(body);
         for (const op of list) {
-          if (op.t === 'view' || op.t === 'page') {} // só repassa, não guarda
+          if (op.t === 'view' || op.t === 'page' || op.t === 'vplay') {} // só repassa, não guarda
           else if (op.t === 'delpage') {
             const pg = o => o.p || 0, i = ops.findIndex(o => o.t === 'newpage');
             if (i >= 0) {
@@ -118,12 +155,12 @@ http.createServer((req, res) => {
           }
           else if (op.t === 'clear') ops = ops.filter(o => o.t === 'newpage' || (o.p || 0) !== (op.p || 0));
           else if (op.t === 'move') {
-            const it = ops.find(o => (o.t === 'img' || o.t === 'text') && o.sid === op.sid);
+            const it = ops.find(o => (o.t === 'img' || o.t === 'video' || o.t === 'text') && o.sid === op.sid);
             if (it) for (const k of ['x', 'y', 'w', 'h', 'size']) if (op[k] !== undefined) it[k] = op[k];
           }
           else if (op.t === 'undo') ops = ops.filter(o => o.sid !== op.sid);
           else ops.push(op);
-          if (op.t !== 'view' && op.t !== 'page') dirty = true;
+          if (op.t !== 'view' && op.t !== 'page' && op.t !== 'vplay') dirty = true;
           broadcast(op);
         }
       } catch {}

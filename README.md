@@ -22,6 +22,7 @@ Sem instalar app, sem conta e sem internet: só o Node.js no PC e o navegador no
 - **Borracha**
 - **Texto**: toque no quadro e digite
 - **Imagens** da galeria ou da câmera do celular
+- **Vídeos** (mp4, webm, mov) que tocam e pausam juntos em todos os aparelhos
 - **Mover e redimensionar** imagens e textos
 - **Quadro infinito** com zoom (pinça no celular, roda do mouse no PC)
 - **Visão sincronizada**: o PC acompanha o zoom, a posição e a página do celular
@@ -89,6 +90,7 @@ Sem câmera? Abra o endereço no navegador do celular e digite o PIN.
 | Voltar ao início | botão ⌂ | botão ⌂ |
 | Mover um texto | com a ferramenta de texto, arrastar o texto | arrastar o texto |
 | Editar um texto | com a ferramenta de texto, tocar no texto | clicar no texto |
+| Tocar/pausar vídeo | com a ferramenta de mão (mover), tocar no vídeo | clicar no vídeo |
 | Confirmar texto | Enter ou tocar fora | Enter ou clicar fora |
 | Nova linha no texto | — | Shift + Enter |
 | Cancelar texto | tocar fora com a caixa vazia | Esc |
@@ -104,6 +106,12 @@ São poucos arquivos, sem frameworks nem dependências:
 - **`qr.js`**: gerador de QR code próprio, usado no terminal e no botão de conectar.
 
 Cada traço, texto ou imagem vira uma operação pequena em JSON. Quem entra depois recebe o histórico completo e vê o quadro como ele está.
+
+### Vídeos
+
+O vídeo é enviado para o PC e fica salvo na pasta `media/` (limite de 1 GB por arquivo). O som sai só no PC do servidor; nos outros aparelhos o vídeo toca mudo, para não dar eco. Para liberar espaço, apague a pasta `media/` com o servidor fechado (os vídeos somem do quadro).
+
+Vídeos `.mov` de iPhone gravados em HEVC podem não abrir no navegador do PC. Se acontecer, grave em "Mais compatível" (Ajustes > Câmera > Formatos) ou converta para mp4.
 
 ### Opções
 
