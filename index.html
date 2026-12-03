@@ -50,7 +50,8 @@
   <button id="clear">🗑️</button>
   <button id="home" title="Voltar ao início">⌂</button>
   <button id="sync" class="on" title="Sincronizar a visão entre os aparelhos">🔗</button>
-  <button id="save" title="Salvar como PNG">💾</button>
+  <button id="save" title="Salvar esta página como PNG">💾</button>
+  <button id="pdf" title="Exportar todas as páginas em PDF">📄</button>
   <button id="full">⛶</button>
   <button id="connect" title="Conectar celular" style="display:none">📱</button>
   <input type="file" id="file" accept="image/*" hidden>
@@ -510,19 +511,16 @@ vfile.onchange = () => {
   xhr.send(f);
 };
 
-// ---- salvar PNG (tudo que foi desenhado, recortado no conteúdo) ----
-document.getElementById('save').onclick = () => {
-  const items = pageOps().filter(o => o.t === 'seg' || o.t === 'img' || o.t === 'video' || o.t === 'text');
-  if (!items.length) return alert('O quadro está vazio.');
+// ---- exportar (PNG da página atual / PDF de todas as páginas) ----
+const opsOfPage = n => ops.filter(o => pg(o) === n && o.t !== 'newpage');
+function contentBounds(list) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const o of items) {
+  for (const o of list) {
     if (o.t === 'text') {
-      ctx.font = `${o.size}px sans-serif`;
-      const lines = o.text.split('\n'), w = Math.max(...lines.map(l => ctx.measureText(l).width));
-      x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + w); y1 = Math.max(y1, o.y + lines.length * o.size * 1.2);
+      const b = bbox(o); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
     }
     else if (o.t === 'img' || o.t === 'video') { x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + o.w); y1 = Math.max(y1, o.y + o.h); }
-    else if (o.tool !== 'eraser') {
+    else if (o.t === 'seg' && o.tool !== 'eraser') {
       const m = o.size * 3;
       for (let i = 0; i < o.pts.length; i += 2) {
         x0 = Math.min(x0, o.pts[i] - m); y0 = Math.min(y0, o.pts[i + 1] - m);
@@ -530,22 +528,98 @@ document.getElementById('save').onclick = () => {
       }
     }
   }
-  const pad = 30 / view.z; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
-  // resolução: a mesma da tela atual (x2), limitada a 6000px
-  const z = Math.min(view.z * 2, 6000 / Math.max(x1 - x0, y1 - y0));
+  return x0 === Infinity ? null : { x0, y0, x1, y1 };
+}
+// espera imagens e vídeos da lista carregarem (páginas que nunca foram abertas)
+async function preload(list) {
+  const waits = [];
+  for (const o of list) {
+    if (o.t === 'img') {
+      let im = imgCache[o.sid];
+      if (!im) { im = imgCache[o.sid] = new Image(); im.onload = redraw; im.src = o.src; }
+      if (!im.complete) waits.push(new Promise(r => { im.addEventListener('load', r); im.addEventListener('error', r); }));
+    } else if (o.t === 'video') {
+      const v = getVideo(o);
+      if (v.readyState < 2) waits.push(new Promise(r => { v.addEventListener('loadeddata', r); v.addEventListener('error', r); }));
+    }
+  }
+  await Promise.race([Promise.all(waits), new Promise(r => setTimeout(r, 8000))]);
+}
+// desenha uma lista de itens num canvas novo, recortado no conteúdo
+function renderList(list, zoomFor) {
+  let b = contentBounds(list);
+  if (!b) b = { x0: 0, y0: 0, x1: W, y1: H }; // página vazia: área inicial em branco
+  const pad = 30 / view.z; b.x0 -= pad; b.y0 -= pad; b.x1 += pad; b.y1 += pad;
+  const z = zoomFor(b.x1 - b.x0, b.y1 - b.y0);
   const out = document.createElement('canvas');
-  out.width = Math.ceil((x1 - x0) * z); out.height = Math.ceil((y1 - y0) * z);
+  out.width = Math.max(1, Math.ceil((b.x1 - b.x0) * z)); out.height = Math.max(1, Math.ceil((b.y1 - b.y0) * z));
   const saved = { ctx, view, dpr };
-  ctx = out.getContext('2d'); view = { x: x0, y: y0, z }; dpr = 1;
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
-  pageOps().forEach(drawOp);
-  ({ ctx, view, dpr } = saved);
-  out.toBlob(b => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(b);
-    a.download = 'quadro-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.png';
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }, 'image/png');
+  try {
+    ctx = out.getContext('2d'); view = { x: b.x0, y: b.y0, z }; dpr = 1;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
+    list.forEach(o => { const h = o._hide; delete o._hide; drawOp(o); if (h) o._hide = h; });
+  } finally { ({ ctx, view, dpr } = saved); }
+  return out;
+}
+function download(blob, ext) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'quadro-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + ext;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+document.getElementById('save').onclick = () => {
+  const list = pageOps();
+  if (!contentBounds(list)) return alert('A página está vazia.');
+  // resolução: a mesma da tela atual (x2), limitada a 6000px
+  const out = renderList(list, (w, h) => Math.min(view.z * 2, 6000 / Math.max(w, h)));
+  out.toBlob(b => download(b, 'png'), 'image/png');
+};
+
+// PDF feito à mão (sem bibliotecas): cada página do quadro vira uma imagem JPEG numa página do PDF
+async function makePdf(jpegs) { // jpegs: [{ bytes: Uint8Array, w, h }]
+  const enc = new TextEncoder(), parts = [], offsets = [];
+  let pos = 0;
+  const add = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); pos += b.length; };
+  const obj = (n, body) => { offsets[n] = pos; add(`${n} 0 obj\n`); body(); add('\nendobj\n'); };
+  const n = jpegs.length, pageIds = jpegs.map((_, i) => 3 + i * 3);
+  add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => add(`<< /Type /Pages /Kids [${pageIds.map(i => i + ' 0 R').join(' ')}] /Count ${n} >>`));
+  jpegs.forEach((j, i) => {
+    const id = pageIds[i];
+    // largura fixa de A4 deitado (842 pt); a altura segue a proporção da página do quadro
+    const pw = 842, ph = Math.max(1, Math.round(842 * j.h / j.w));
+    const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
+    obj(id, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`));
+    obj(id + 1, () => add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    obj(id + 2, () => {
+      add(`<< /Type /XObject /Subtype /Image /Width ${j.w} /Height ${j.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.bytes.length} >>\nstream\n`);
+      add(j.bytes); add('\nendstream');
+    });
+  });
+  const total = 3 + n * 3, xref = pos;
+  let t = `xref\n0 ${total}\n0000000000 65535 f \n`;
+  for (let i = 1; i < total; i++) t += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  add(t + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+document.getElementById('pdf').onclick = async () => {
+  const btn = document.getElementById('pdf'), zoomEl = document.getElementById('zoom');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const n = pageCount(), jpegs = [];
+    for (let p = 0; p < n; p++) {
+      zoomEl.textContent = `Gerando PDF ${p + 1}/${n}`;
+      const list = opsOfPage(p);
+      await preload(list);
+      const c = renderList(list, (w, h) => 2400 / Math.max(w, h)); // lado maior com 2400 px
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+      jpegs.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
+    }
+    download(await makePdf(jpegs), 'pdf');
+  } catch (e) { alert('Não foi possível gerar o PDF: ' + e.message); }
+  finally { btn.disabled = false; viewChanged(false); }
 };
 
 // ---- conectar celular (QR code, só aparece no PC do servidor) ----

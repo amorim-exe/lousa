@@ -27,7 +27,8 @@ Sem instalar app, sem conta e sem internet: só o Node.js no PC e o navegador no
 - **Quadro infinito** com zoom (pinça no celular, roda do mouse no PC)
 - **Visão sincronizada**: o PC acompanha o zoom, a posição e a página do celular
 - **Várias páginas**: criar, navegar e apagar
-- **Exportar PNG** da página inteira, recortado no conteúdo
+- **Exportar PNG** da página atual, recortado no conteúdo
+- **Exportar PDF** com todas as páginas, uma por folha
 - **Desfazer** o último traço
 - **Salvamento automático**: o quadro continua lá depois de reiniciar o servidor
 
@@ -106,6 +107,20 @@ São poucos arquivos, sem frameworks nem dependências:
 - **`qr.js`**: gerador de QR code próprio, usado no terminal e no botão de conectar.
 
 Cada traço, texto ou imagem vira uma operação pequena em JSON. Quem entra depois recebe o histórico completo e vê o quadro como ele está.
+
+### Onde as coisas ficam salvas
+
+Tudo fica no PC que roda o servidor, dentro da pasta do projeto:
+
+| Arquivo | O que guarda |
+|---|---|
+| `quadro.json` | todas as páginas: traços, textos e imagens (as imagens vão dentro dele) |
+| `media/` | os vídeos enviados |
+| `pin.txt` | o PIN de acesso |
+
+O servidor grava o `quadro.json` sozinho a cada 2 segundos quando algo muda. Fechar e abrir o servidor, ou reiniciar o PC, não perde nada. Os celulares não guardam nada: eles só mostram o que está no PC.
+
+Para fazer **backup**, copie esses arquivos. Para **começar um quadro do zero**, feche o servidor e mova ou apague o `quadro.json` (e a pasta `media/`, se quiser).
 
 ### Vídeos
 
