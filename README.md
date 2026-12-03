@@ -34,6 +34,12 @@ Sem instalar app, sem conta e sem internet: só o Node.js no PC e o navegador no
 
 No celular, as ferramentas ficam escondidas num botão flutuante, para sobrar espaço para desenhar.
 
+### Modo caneta
+
+O botão **✍️** (só aparece no celular ou tablet) transforma o aparelho numa mesa digitalizadora: a tela fica lisa, branca ou preta, e o que você desenha, escreve ou insere **aparece só no PC**. Cada toque no botão alterna entre tela branca, tela preta e desligado.
+
+No modo caneta, o PC mostra exatamente a área do celular. Com o celular deitado, a área fica no mesmo formato da tela do PC e o aproveitamento é melhor. A pinça continua dando zoom e arrastando, e o PC acompanha.
+
 ---
 
 ## Como usar
