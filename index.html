@@ -26,6 +26,12 @@
   #pager{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:#1e1e1e;color:#fff;padding:4px 6px;border-radius:10px;z-index:2;font-size:14px}
   #pager button{background:#333;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:14px;cursor:pointer}
   #pager span{min-width:52px;text-align:center}
+  #qrbox{position:fixed;inset:0;background:#000a;z-index:10;display:none;align-items:center;justify-content:center}
+  #qrbox.on{display:flex}
+  #qrbox > div{background:#fff;border-radius:16px;padding:24px 28px;text-align:center;font-family:sans-serif;max-width:90vw}
+  #qrbox canvas{position:static;width:260px;height:260px;image-rendering:pixelated;display:block;margin:8px auto}
+  #qrbox p{margin:6px 0;color:#444} #qrbox b{font-size:22px;letter-spacing:3px;color:#111}
+  #qrbox small{color:#888;display:block;margin-top:10px}
   #zoom{position:fixed;bottom:8px;right:10px;background:#1e1e1ecc;color:#fff;padding:4px 8px;border-radius:8px;font-size:13px;z-index:2}
 </style></head>
 <body>
@@ -45,11 +51,21 @@
   <button id="sync" class="on" title="Sincronizar a visão entre os aparelhos">🔗</button>
   <button id="save" title="Salvar como PNG">💾</button>
   <button id="full">⛶</button>
+  <button id="connect" title="Conectar celular" style="display:none">📱</button>
   <input type="file" id="file" accept="image/*" hidden>
 </div>
 <button id="fab"><span id="fabIcon">✏️</span><i id="fabColor"></i></button>
 <textarea id="txt" rows="1" placeholder="Digite..."></textarea>
 <div id="pager"><button id="prev">◀</button><span id="pnum">1 / 1</span><button id="next">▶</button><button id="addp" title="Nova página">＋</button><button id="delp" title="Apagar esta página">✕</button></div>
+<div id="qrbox"><div>
+  <h3 style="margin:0 0 4px">Conectar celular</h3>
+  <p>Aponte a câmera do celular (mesmo Wi-Fi):</p>
+  <canvas id="qrc" width="1" height="1"></canvas>
+  <p id="qrurl"></p>
+  <p>PIN: <b id="qrpin"></b></p>
+  <div id="qrother"></div>
+  <small>Clique fora para fechar</small>
+</div></div>
 <div id="zoom">100%</div>
 <canvas id="c"></canvas>
 <script>
@@ -427,6 +443,36 @@ document.getElementById('save').onclick = () => {
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }, 'image/png');
 };
+
+// ---- conectar celular (QR code, só aparece no PC do servidor) ----
+let connectInfo = null;
+fetch('/connect').then(r => r.ok ? r.json() : null).then(d => {
+  if (!d || !d.links.length) return;
+  connectInfo = d; document.getElementById('connect').style.display = '';
+}).catch(() => {});
+function showQr(i) {
+  const l = connectInfo.links[i], m = l.qr, q = 2, n = m.length + q * 2;
+  const c = document.getElementById('qrc'), g = c.getContext('2d');
+  c.width = c.height = n;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.fillStyle = '#000';
+  m.forEach((row, y) => [...row].forEach((v, x) => { if (v === '1') g.fillRect(x + q, y + q, 1, 1); }));
+  document.getElementById('qrurl').textContent = l.url;
+  document.getElementById('qrpin').textContent = connectInfo.pin;
+  const other = document.getElementById('qrother'); other.innerHTML = '';
+  if (connectInfo.links.length > 1) {
+    const p = document.createElement('p'); p.textContent = 'Não conectou? Tente outra rede: ';
+    connectInfo.links.forEach((o, j) => {
+      if (j === i) return;
+      const a = document.createElement('a'); a.href = '#'; a.textContent = o.url.replace('http://', '') + ' ';
+      a.onclick = e => { e.preventDefault(); e.stopPropagation(); showQr(j); };
+      p.appendChild(a);
+    });
+    other.appendChild(p);
+  }
+}
+const qrbox = document.getElementById('qrbox');
+document.getElementById('connect').onclick = () => { showQr(0); qrbox.classList.add('on'); };
+qrbox.onclick = e => { if (e.target === qrbox) qrbox.classList.remove('on'); };
 
 // ---- botão flutuante (celular) ----
 const fab = document.getElementById('fab');

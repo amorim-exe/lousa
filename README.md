@@ -50,12 +50,18 @@ Ter o [Node.js](https://nodejs.org/) instalado no PC (qualquer versão recente).
 node server.js
 ```
 
-A janela do servidor mostra o endereço para abrir no celular:
+A janela do servidor mostra um **QR code**, o endereço e o PIN:
 
 ```
   Quadro rodando! Deixe esta janela aberta.
 
-  No CELULAR (mesmo Wi-Fi), abra:
+  No CELULAR (mesmo Wi-Fi), aponte a câmera para o QR code:
+
+  █████████████████████████████████
+  ██ ▄▄▄▄▄ █▄▀ ▀  █▄█▀█▄▀█ ▄▄▄▄▄ ██
+  ...
+
+  ou abra:
   http://192.168.0.10:3000
 
   PIN de acesso: 482913
@@ -64,7 +70,11 @@ A janela do servidor mostra o endereço para abrir no celular:
 ### 3. Conectar
 
 - **PC:** abra `http://localhost:3000` (o `.bat` já abre sozinho) e use o botão de tela cheia.
-- **Celular:** conectado no **mesmo Wi-Fi**, abra o endereço que apareceu na janela e digite o PIN mostrado nela (só na primeira vez).
+- **Celular:** conectado no **mesmo Wi-Fi**, aponte a câmera para o QR code. Ele já leva o PIN, então o celular entra direto.
+
+O QR também aparece na própria lousa, no PC: botão **📱 Conectar celular** na barra de ferramentas. Se o PC tiver mais de uma rede (cabo e Wi-Fi, por exemplo), a janela oferece os outros endereços.
+
+Sem câmera? Abra o endereço no navegador do celular e digite o PIN.
 
 > Dica: no navegador do celular, use **"Adicionar à tela inicial"** para ter um ícone, como se fosse um app.
 
@@ -85,10 +95,11 @@ A janela do servidor mostra o endereço para abrir no celular:
 
 ## Como funciona
 
-São só dois arquivos, sem frameworks:
+São poucos arquivos, sem frameworks nem dependências:
 
 - **`server.js`**: servidor HTTP em Node puro. Recebe as ações por `POST /op` e repassa para todos os aparelhos conectados via **Server-Sent Events** (`/stream`). Guarda o histórico em `quadro.json`.
 - **`index.html`**: a lousa inteira, com canvas, ferramentas, zoom, páginas e sincronização.
+- **`qr.js`**: gerador de QR code próprio, usado no terminal e no botão de conectar.
 
 Cada traço, texto ou imagem vira uma operação pequena em JSON. Quem entra depois recebe o histórico completo e vê o quadro como ele está.
 
@@ -122,7 +133,7 @@ Só quem sabe o PIN usa a lousa. Na primeira vez, o servidor cria um PIN de 6 d�
 ```
 
 - O **PC** onde o servidor roda entra direto, sem PIN.
-- **Outros aparelhos** veem uma tela pedindo o PIN. Depois de digitar uma vez, ficam lembrados.
+- **Outros aparelhos** entram pelo QR code (que já leva o PIN) ou digitando o PIN uma vez. Depois disso, ficam lembrados.
 - Depois de 5 PINs errados, aquele aparelho fica bloqueado por 1 minuto.
 - **Trocar o PIN:** apague o arquivo `pin.txt` e reinicie o servidor. Um PIN novo é gerado, e todos os aparelhos precisam digitar de novo.
 - **Escolher o PIN:** use a variável `LOUSA_PIN` (ex.: `LOUSA_PIN=1234 node server.js`).

@@ -8,6 +8,18 @@ try { ops = JSON.parse(fs.readFileSync(SAVE, 'utf8')); } catch {}
 let dirty = false;       // salva o quadro em disco (sobrevive a reiniciar o servidor)
 setInterval(() => { if (dirty) { dirty = false; fs.writeFile(SAVE, JSON.stringify(ops), () => {}); } }, 2000);
 const clients = new Set();
+const qr = require('./qr');
+
+// endereços desta máquina na rede local (ignora placas virtuais: VirtualBox, WSL, Hyper-V...)
+function lanUrls() {
+  const list = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    if (/virtual|vmware|vbox|vethernet|wsl|hyper-v|docker|loopback/i.test(name)) continue;
+    for (const n of addrs) if (n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')) list.push(`http://${n.address}:${PORT}`);
+  }
+  // 192.168.56.x costuma ser a rede interna do VirtualBox: deixa por último
+  return list.sort((a, b) => a.includes('//192.168.56.') - b.includes('//192.168.56.'));
+}
 
 // ---- PIN de acesso ----
 // O PC (localhost) entra direto. Outros aparelhos digitam o PIN uma vez e ficam
@@ -48,23 +60,35 @@ function broadcast(op) {
 }
 
 http.createServer((req, res) => {
-  if (req.url === '/login' && req.method === 'POST') {
+  const tryPin = pin => {
     const ip = req.socket.remoteAddress, f = fails.get(ip) || { n: 0, until: 0 };
+    if (Date.now() < f.until) return loginPage(res, 'Muitas tentativas. Espere 1 minuto.');
+    if (crypto.timingSafeEqual(sha(pin.trim()), sha(PIN))) {
+      fails.delete(ip);
+      res.writeHead(303, { Location: '/', 'Set-Cookie': `lousa=${TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000` });
+      return res.end();
+    }
+    if (++f.n >= 5) { f.n = 0; f.until = Date.now() + 60000; }
+    fails.set(ip, f);
+    loginPage(res, f.until > Date.now() ? 'Muitas tentativas. Espere 1 minuto.' : 'PIN incorreto.');
+  };
+  if (req.url === '/login' && req.method === 'POST') {
     let body = '';
     req.on('data', d => { body += d; if (body.length > 1000) req.destroy(); });
-    req.on('end', () => {
-      if (Date.now() < f.until) return loginPage(res, 'Muitas tentativas. Espere 1 minuto.');
-      const pin = (new URLSearchParams(body).get('pin') || '').trim();
-      if (crypto.timingSafeEqual(sha(pin), sha(PIN))) {
-        fails.delete(ip);
-        res.writeHead(303, { Location: '/', 'Set-Cookie': `lousa=${TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000` });
-        return res.end();
-      }
-      if (++f.n >= 5) { f.n = 0; f.until = Date.now() + 60000; }
-      fails.set(ip, f);
-      loginPage(res, f.until > Date.now() ? 'Muitas tentativas. Espere 1 minuto.' : 'PIN incorreto.');
-    });
+    req.on('end', () => tryPin(new URLSearchParams(body).get('pin') || ''));
     return;
+  }
+  // QR code: http://IP:PORTA/?pin=123456 entra direto
+  const qpin = new URL(req.url, 'http://x').searchParams.get('pin');
+  if (qpin !== null && req.method === 'GET') {
+    if (authed(req)) { res.writeHead(303, { Location: '/' }); return res.end(); }
+    return tryPin(qpin);
+  }
+  // dados do QR para o botão "conectar celular" (só no PC)
+  if (req.url === '/connect') {
+    if (!isLocal(req)) { res.writeHead(403); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ pin: PIN, links: lanUrls().map(url => ({ url, qr: qr.encode(url + '/?pin=' + PIN).map(r => r.map(Number).join('')) })) }));
   }
   if (!authed(req)) {
     if (req.url === '/stream' || req.url === '/op') { res.writeHead(401); return res.end(); }
@@ -111,9 +135,13 @@ http.createServer((req, res) => {
   fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);
 }).listen(PORT, '0.0.0.0', () => {
   console.log('\n  Quadro rodando! Deixe esta janela aberta.\n');
-  console.log('  No CELULAR (mesmo Wi-Fi), abra:');
-  for (const n of Object.values(os.networkInterfaces()).flat())
-    if (n.family === 'IPv4' && !n.internal) console.log(`  http://${n.address}:${PORT}`);
+  const urls = lanUrls();
+  if (urls.length) {
+    console.log('  No CELULAR (mesmo Wi-Fi), aponte a câmera para o QR code:\n');
+    console.log(qr.toTerminal(qr.encode(urls[0] + '/?pin=' + PIN)));
+    console.log('  ou abra:');
+  } else console.log('  Nenhuma rede encontrada. Conecte o PC ao Wi-Fi/cabo e reinicie.');
+  for (const u of urls) console.log(`  ${u}`);
   console.log(`\n  PIN de acesso: ${PIN}`);
   console.log('  (o PC entra direto; para trocar o PIN, apague o arquivo pin.txt)\n');
 });
