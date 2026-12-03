@@ -87,6 +87,8 @@ Sem câmera? Abra o endereço no navegador do celular e digite o PIN.
 | Zoom | pinça com dois dedos | roda do mouse |
 | Arrastar o quadro | dois dedos, ou ferramenta de mão + um dedo | botão direito ou do meio segurando |
 | Voltar ao início | botão ⌂ | botão ⌂ |
+| Mover um texto | com a ferramenta de texto, arrastar o texto | arrastar o texto |
+| Editar um texto | com a ferramenta de texto, tocar no texto | clicar no texto |
 | Confirmar texto | Enter ou tocar fora | Enter ou clicar fora |
 | Nova linha no texto | — | Shift + Enter |
 | Cancelar texto | tocar fora com a caixa vazia | Esc |

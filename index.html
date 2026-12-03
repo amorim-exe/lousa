@@ -128,6 +128,7 @@ sizeBtn.onclick = () => { sizeI = (sizeI + 1) % 3; sizeBtn.style.fontSize = [10,
 // ---- desenho ----
 function setT() { ctx.setTransform(dpr * view.z, 0, 0, dpr * view.z, -view.x * view.z * dpr, -view.y * view.z * dpr); }
 function drawOp(o) {
+  if (o._hide) return;
   if (o.t === 'seg') {
     ctx.save(); setT();
     ctx.lineCap = ctx.lineJoin = 'round';
@@ -219,6 +220,15 @@ function sendMove(im) {
   if (im.t === 'img') { m.w = +im.w.toFixed(1); m.h = +im.h.toFixed(1); } else m.size = +im.size.toFixed(3);
   send(m);
 }
+// imagem ou texto sob o ponto (o de cima primeiro); only = 'text' para só textos
+function hitItem(x, y, only) {
+  return pageOps().reverse().find(o => {
+    if (o.t !== 'img' && o.t !== 'text') return false;
+    if (only && o.t !== only) return false;
+    const b = bbox(o), m = o.t === 'text' ? 10 / view.z : 0; // texto: área de toque um pouco maior
+    return x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
+  }) || null;
+}
 function cancelStroke() {
   if (!cur) return;
   ops = ops.filter(o => o.sid !== cur.sid); send({ t: 'undo', sid: cur.sid });
@@ -241,6 +251,9 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = toWorld(e.clientX, e.clientY);
   if (tool === 'text') {
     if (txt.style.display === 'block') { commitText(); return; } // tocar fora finaliza o texto aberto
+    // tocou num texto: arrasta com o dedo (ou, se só tocar, edita)
+    const hit = hitItem(x, y, 'text');
+    if (hit) { sel = hit; drag = { mode: 'move', dx: x - hit.x, dy: y - hit.y, tap: { sx: e.clientX, sy: e.clientY, item: hit } }; return; }
     pendingText = { sx: e.clientX, sy: e.clientY, x, y }; return; // abre ao soltar o dedo
   }
   if (tool === 'move') {
@@ -249,11 +262,7 @@ cv.addEventListener('pointerdown', e => {
     if (sel && Math.abs(x - (sb.x + sb.w)) < hs && Math.abs(y - (sb.y + sb.h)) < hs)
       drag = { mode: 'resize', w0: sb.w, h0: sb.h, size0: sel.size };
     else {
-      sel = pageOps().reverse().find(o => {
-        if (o.t !== 'img' && o.t !== 'text') return false;
-        const b = bbox(o), m = o.t === 'text' ? 10 / view.z : 0; // texto: área de toque um pouco maior
-        return x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
-      }) || null;
+      sel = hitItem(x, y);
       if (sel) drag = { mode: 'move', dx: x - sel.x, dy: y - sel.y };
       else panning = { x: e.clientX, y: e.clientY }; // tocou no vazio: arrasta o quadro
     }
@@ -296,6 +305,10 @@ cv.addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 15) {
       e.preventDefault(); openText(p.sx, p.sy, p.x, p.y);
     }
+  }
+  if (drag && drag.tap && e.type === 'pointerup' && pointers.size === 0) {
+    const t = drag.tap;
+    if (Math.hypot(e.clientX - t.sx, e.clientY - t.sy) < 15) { e.preventDefault(); editText(t.item); }
   }
   if (pointers.size < 2) pinch = null;
   if (pointers.size === 0) { drag = null; panning = null; if (cur) { flushLocal(); cur = null; } }
@@ -350,16 +363,29 @@ function openText(sx, sy, wx, wy) {
   Object.assign(txt.style, { display: 'block', left: sx + 'px', top: sy + 'px', fontSize: px + 'px', color, width: '200px', height: px * 1.3 + 'px' });
   txt.value = ''; txt.focus(); setTimeout(() => txt.focus(), 50);
 }
-function commitText() {
+// editar um texto que já existe: abre a caixa com o texto dele no mesmo lugar
+function editText(o) {
+  const px = o.size * view.z;
+  txtAt = { p: pg(o), x: o.x, y: o.y, size: o.size, color: o.color, old: o };
+  o._hide = true; redraw();
+  Object.assign(txt.style, { display: 'block', left: (o.x - view.x) * view.z + 'px', top: (o.y - view.y) * view.z + 'px', fontSize: px + 'px', color: o.color });
+  txt.value = o.text; txt.dispatchEvent(new Event('input'));
+  txt.focus(); setTimeout(() => txt.focus(), 50);
+}
+function commitText(cancel) {
   if (!txtAt) return;
+  const { old, ...at } = txtAt; txtAt = null;
   const text = txt.value.replace(/\s+$/, '');
   txt.style.display = 'none'; txt.blur();
-  if (text) {
-    const sid = me + Date.now(); mySids.push(sid);
-    const o = { t: 'text', sid, from: me, text, ...txtAt };
-    send(o);
+  if (old) {
+    delete old._hide;
+    if (cancel || text === old.text) { redraw(); return; } // nada mudou
+    ops = ops.filter(x => x !== old); send({ t: 'undo', sid: old.sid }); redraw();
   }
-  txtAt = null;
+  if (text && !cancel) {
+    const sid = me + Date.now(); mySids.push(sid);
+    send({ t: 'text', sid, from: me, text, ...at });
+  }
 }
 txt.addEventListener('input', () => { // cresce conforme digita
   txt.style.width = 'auto'; txt.style.width = Math.max(200, txt.scrollWidth + 20) + 'px';
@@ -367,7 +393,7 @@ txt.addEventListener('input', () => { // cresce conforme digita
 });
 txt.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitText(); } // Shift+Enter = nova linha
-  if (e.key === 'Escape') { txt.value = ''; commitText(); }
+  if (e.key === 'Escape') commitText(true);
 });
 // perdeu o foco (ex.: fechou o teclado): só finaliza se já tiver algo escrito
 txt.addEventListener('blur', () => setTimeout(() => { if (txt.value.trim()) commitText(); }, 150));
