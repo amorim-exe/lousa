@@ -57,12 +57,14 @@ A janela do servidor mostra o endereço para abrir no celular:
 
   No CELULAR (mesmo Wi-Fi), abra:
   http://192.168.0.10:3000
+
+  PIN de acesso: 482913
 ```
 
 ### 3. Conectar
 
 - **PC:** abra `http://localhost:3000` (o `.bat` já abre sozinho) e use o botão de tela cheia.
-- **Celular:** conectado no **mesmo Wi-Fi**, abra o endereço que apareceu na janela.
+- **Celular:** conectado no **mesmo Wi-Fi**, abra o endereço que apareceu na janela e digite o PIN mostrado nela (só na primeira vez).
 
 > Dica: no navegador do celular, use **"Adicionar à tela inicial"** para ter um ícone, como se fosse um app.
 
@@ -111,6 +113,18 @@ Cada traço, texto ou imagem vira uma operação pequena em JSON. Quem entra dep
 
 ---
 
-## Aviso
+## Acesso com PIN
 
-A lousa não tem senha: qualquer pessoa na mesma rede que souber o endereço pode ver e desenhar. Use em redes de confiança, como em casa ou no escritório.
+Só quem sabe o PIN usa a lousa. Na primeira vez, o servidor cria um PIN de 6 dígitos e o mostra na janela:
+
+```
+  PIN de acesso: 482913
+```
+
+- O **PC** onde o servidor roda entra direto, sem PIN.
+- **Outros aparelhos** veem uma tela pedindo o PIN. Depois de digitar uma vez, ficam lembrados.
+- Depois de 5 PINs errados, aquele aparelho fica bloqueado por 1 minuto.
+- **Trocar o PIN:** apague o arquivo `pin.txt` e reinicie o servidor. Um PIN novo é gerado, e todos os aparelhos precisam digitar de novo.
+- **Escolher o PIN:** use a variável `LOUSA_PIN` (ex.: `LOUSA_PIN=1234 node server.js`).
+
+O PIN protege contra curiosos na mesma rede, mas a conexão não é criptografada (HTTP). Use em redes de confiança, como em casa ou no escritório, e não exponha a lousa na internet.

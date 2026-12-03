@@ -178,6 +178,8 @@ setInterval(() => {
   fetch('/op', { method: 'POST', body: b });
 }, 30);
 const es = new EventSource('/stream');
+// perdeu o acesso (ex.: o PIN foi trocado): recarrega para mostrar a tela de PIN
+es.onerror = async () => { try { if ((await fetch('/op', { method: 'POST', body: '[]' })).status === 401) location.reload(); } catch {} };
 es.onmessage = e => {
   const o = JSON.parse(e.data);
   if (o.t === 'init') { ops = o.ops; redraw(); updatePager(); return; }
